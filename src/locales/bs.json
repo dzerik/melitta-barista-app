@@ -42,6 +42,8 @@
   "freestyle.component1": "Komponenta 1",
   "freestyle.component2": "Komponenta 2",
   "freestyle.portion": "Porcija",
+  "freestyle.cup_size": "Zapremina šoljice",
+  "freestyle.actual_volume": "U šoljici {volume}",
   "freestyle.intensity": "Intenzitet",
   "freestyle.temperature": "Temperatura",
   "freestyle.aroma": "Aroma",

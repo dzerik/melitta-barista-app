@@ -43,6 +43,8 @@
   "freestyle.component1": "Component 1",
   "freestyle.component2": "Component 2",
   "freestyle.portion": "Portie",
+  "freestyle.cup_size": "Inhoud van het kopje",
+  "freestyle.actual_volume": "In het kopje {volume}",
   "freestyle.intensity": "Intensiteit",
   "freestyle.temperature": "Temperatuur",
   "freestyle.aroma": "Aroma",

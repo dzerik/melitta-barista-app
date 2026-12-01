@@ -36,6 +36,8 @@
   "freestyle.component1": "Komponent 1",
   "freestyle.component2": "Komponent 2",
   "freestyle.portion": "Porsjon",
+  "freestyle.cup_size": "Koppstørrelse",
+  "freestyle.actual_volume": "I koppen {volume}",
   "freestyle.intensity": "Intensitet",
   "freestyle.temperature": "Temperatur",
   "freestyle.aroma": "Aroma",

@@ -43,6 +43,8 @@
   "freestyle.component1": "Komponenta 1",
   "freestyle.component2": "Komponenta 2",
   "freestyle.portion": "Porcija",
+  "freestyle.cup_size": "Prostornina skodelice",
+  "freestyle.actual_volume": "V skodelici {volume}",
   "freestyle.intensity": "Jakost",
   "freestyle.temperature": "Temperatura",
   "freestyle.aroma": "Aroma",

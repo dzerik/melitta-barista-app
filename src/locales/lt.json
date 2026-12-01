@@ -37,6 +37,8 @@
   "freestyle.component1": "Komponentas 1",
   "freestyle.component2": "Komponentas 2",
   "freestyle.portion": "Porcija",
+  "freestyle.cup_size": "Puodelio talpa",
+  "freestyle.actual_volume": "Puodelyje {volume}",
   "freestyle.intensity": "Stiprumas",
   "freestyle.temperature": "Temperatūra",
   "freestyle.aroma": "Aromatas",

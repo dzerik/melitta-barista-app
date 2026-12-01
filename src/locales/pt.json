@@ -43,6 +43,8 @@
   "freestyle.component1": "Componente 1",
   "freestyle.component2": "Componente 2",
   "freestyle.portion": "Porção",
+  "freestyle.cup_size": "Capacidade da chávena",
+  "freestyle.actual_volume": "Volume na chávena {volume}",
   "freestyle.intensity": "Intensidade",
   "freestyle.temperature": "Temperatura",
   "freestyle.aroma": "Aroma",

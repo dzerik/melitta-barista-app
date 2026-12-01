@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [3.2.0-beta.1] — 2026-12-01 (beta)
+
+### Added
+
+- Set a cup size in Freestyle to scale the active ingredients in proportion.
+  The preview shows the portions, achievable volume and fill level after applying
+  the machine’s limits and increments. Brewing uses the same displayed portions.
+
 ## [3.1.5-beta.3] — 2026-11-05 (beta)
 
 ### Fixed

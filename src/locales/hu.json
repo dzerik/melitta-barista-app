@@ -37,6 +37,8 @@
   "freestyle.component1": "1. összetevő",
   "freestyle.component2": "2. összetevő",
   "freestyle.portion": "Adag",
+  "freestyle.cup_size": "Csészeméret",
+  "freestyle.actual_volume": "A csészében {volume}",
   "freestyle.intensity": "Erősség",
   "freestyle.temperature": "Hőmérséklet",
   "freestyle.aroma": "Aroma",

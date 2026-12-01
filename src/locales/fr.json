@@ -41,6 +41,8 @@
   "freestyle.component1": "Composant 1",
   "freestyle.component2": "Composant 2",
   "freestyle.portion": "Portion",
+  "freestyle.cup_size": "Contenance de la tasse",
+  "freestyle.actual_volume": "Volume en tasse {volume}",
   "freestyle.intensity": "Intensité",
   "freestyle.temperature": "Température",
   "freestyle.aroma": "Arôme",

@@ -43,6 +43,8 @@
   "freestyle.component1": "Komponentti 1",
   "freestyle.component2": "Komponentti 2",
   "freestyle.portion": "Annos",
+  "freestyle.cup_size": "Kupin koko",
+  "freestyle.actual_volume": "Kupissa {volume}",
   "freestyle.intensity": "Vahvuus",
   "freestyle.temperature": "Lämpötila",
   "freestyle.aroma": "Aromi",

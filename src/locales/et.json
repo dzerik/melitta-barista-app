@@ -190,6 +190,8 @@
   "brew.view_list": "Loend",
   "brew.view_carousel": "Karussell",
   "freestyle.portion": "Kogus",
+  "freestyle.cup_size": "Tassi maht",
+  "freestyle.actual_volume": "Tassis {volume}",
   "freestyle.use_recipe": "Võta retsept aluseks",
   "freestyle.available_when_ready": "Freestyle on kasutatav siis, kui masin on valmis",
   "stats.not_available": "Tassistatistika pole saadaval. Veendu, et masin on ühendatud.",

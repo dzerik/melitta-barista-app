@@ -43,6 +43,8 @@
   "freestyle.component1": "Bileşen 1",
   "freestyle.component2": "Bileşen 2",
   "freestyle.portion": "Porsiyon",
+  "freestyle.cup_size": "Fincan hacmi",
+  "freestyle.actual_volume": "Fincandaki miktar {volume}",
   "freestyle.intensity": "Yoğunluk",
   "freestyle.temperature": "Sıcaklık",
   "freestyle.aroma": "Aroma",

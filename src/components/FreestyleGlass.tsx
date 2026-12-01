@@ -65,6 +65,7 @@ interface Props {
   temp2: string;
   portion2: number;
   size?: number;
+  capacityMl?: number;
   hideVolume?: boolean;
   /** Resolved intensity token list (ordinal color scale for unknown tokens). */
   intensityScale?: string[];
@@ -87,6 +88,7 @@ export function FreestyleGlass({
   temp2,
   portion2,
   size = 300,
+  capacityMl,
   hideVolume = false,
   intensityScale,
   temperatureScale,
@@ -169,12 +171,13 @@ export function FreestyleGlass({
   // Calculate fill fractions
   // Glass fills up to maxFill; once full — proportions redistribute within the glass
   const maxFill = 0.93;
-  const capacityMl = 250;
   const total = portion1 + portion2;
-  const rawFill = total > 0 ? total / capacityMl : 0;
-  const fillScale = rawFill > maxFill ? maxFill / rawFill : 1;
-  const frac1 = total > 0 ? (portion1 / capacityMl) * fillScale : 0;
-  const frac2 = total > 0 ? (portion2 / capacityMl) * fillScale : 0;
+  // A chosen cup reaches the drawable rim at its capacity. Without a cup
+  // selection the original 250 ml illustration keeps its fixed scale.
+  const scale = capacityMl ? maxFill / capacityMl : 1 / 250;
+  const fillPerMl = total > 0 ? Math.min(scale, maxFill / total) : 0;
+  const frac1 = portion1 * fillPerMl;
+  const frac2 = portion2 * fillPerMl;
 
   // Callers without recipe mode data retain the legacy preview.
   const froths = (shots?: string, mode?: string) => {

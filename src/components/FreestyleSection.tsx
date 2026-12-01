@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { Connection, HassEntities } from "home-assistant-js-websocket";
 import type { RecipeDetails } from "../lib/entities";
 import type { UiContract } from "../lib/contract";
@@ -11,6 +11,8 @@ import {
   resolveEnumTokens,
   resolveProcessTokens,
   resolvePortionRange,
+  resizeCupPortions,
+  cupPortionRange,
 } from "../lib/parameters";
 import { FreestyleGlass, GLASS_ASPECT, GLASS_BASE_FRACTION } from "./FreestyleGlass";
 import { CoffeeIcon } from "./CoffeeIcon";
@@ -45,6 +47,11 @@ interface Props {
   prefix: string;
   /** UI Contract document (P-I wiring); null/omitted → legacy sources. */
   contract?: UiContract | null;
+}
+
+function cupSizeMl(text: string): number | undefined {
+  const size = Number(text);
+  return Number.isSafeInteger(size) && size > 0 ? size : undefined;
 }
 
 /**
@@ -122,14 +129,15 @@ export function FreestyleSection({ conn, entities, prefix, contract = null }: Pr
   const isReady = view.ready;
   const brewEntityId = `button.${prefix}_brew_freestyle`;
 
-  const { state: fs, update, options: opts, loadFromRecipe } = useFreestyleState(entities, prefix);
+  const { state: fs, update, updateFields, options: opts, loadFromRecipe } = useFreestyleState(entities, prefix);
   const { recipeOptions, allRecipes } = useRecipeCache(entities, prefix);
   const [pickerOpen, setPickerOpen] = useState(false);
 
   // §6.1.5 three-tier resolution: contract parameters → the freestyle select
   // entities' options (the pre-contract source) → hardcoded consts.
-  const processOpts1 = resolveProcessTokens(contract, 1, opts.processOpts1).tokens;
-  const processOpts2 = resolveProcessTokens(contract, 2, opts.processOpts2).tokens;
+  const legacyProcesses = contract?.vocabularies.freestyle.process;
+  const processOpts1 = resolveProcessTokens(contract, 1, opts.processOpts1.length ? opts.processOpts1 : legacyProcesses).tokens;
+  const processOpts2 = resolveProcessTokens(contract, 2, opts.processOpts2.length ? opts.processOpts2 : legacyProcesses).tokens;
   const intensityOpts1 = resolveEnumTokens(contract, "intensity", opts.intensityOpts1).tokens;
   const intensityOpts2 = resolveEnumTokens(contract, "intensity", opts.intensityOpts2).tokens;
   const aromaOpts1 = resolveEnumTokens(contract, "aroma", opts.aromaOpts1).tokens;
@@ -139,8 +147,43 @@ export function FreestyleSection({ conn, entities, prefix, contract = null }: Pr
   const shotsOpts1 = resolveEnumTokens(contract, "shots", opts.shotsOpts1).tokens;
   const shotsOpts2 = resolveEnumTokens(contract, "shots", opts.shotsOpts2).tokens;
   const milkModeOpts = resolveEnumTokens(contract, "milk_mode").tokens;
-  const portion1Range = resolvePortionRange(contract, "c1");
-  const portion2Range = resolvePortionRange(contract, "c2");
+  const cupFieldId = useId();
+  const [cup, setCup] = useState<{ text: string; base: [number, number] } | null>(null);
+  const number1 = entities[`number.${prefix}_freestyle_portion_1`]?.attributes;
+  const number2 = entities[`number.${prefix}_freestyle_portion_2`]?.attributes;
+  const portion1Range = resolvePortionRange(contract, "c1", number1);
+  const portion2Range = resolvePortionRange(contract, "c2", number2);
+  const descriptor = contract?.parameters?.portion_ml;
+  const unit = descriptor?.scope?.includes("freestyle") ? descriptor.unit : undefined;
+  const unit1 = String(portion1Range.unit ?? number1?.unit_of_measurement ?? unit ?? "ml");
+  const unit2 = String(portion2Range.unit ?? number2?.unit_of_measurement ?? unit ?? "ml");
+  const availableProcesses = (tokens: string[]) => contract?.capabilities.has_milk_system === false
+    ? tokens.filter((token) => token !== "milk") : tokens;
+  const volume1 = cupPortionRange(portion1Range, fs.process1, availableProcesses(processOpts1), unit1);
+  const volume2 = cupPortionRange(portion2Range, fs.process2, availableProcesses(processOpts2), unit2);
+  const drinkMl1 = volume1 && Number.isFinite(fs.portion1) ? fs.portion1 : 0;
+  const drinkMl2 = volume2 && Number.isFinite(fs.portion2) ? fs.portion2 : 0;
+  const totalMl = drinkMl1 + drinkMl2;
+  const measure = new Intl.NumberFormat(locale, { style: "unit", unit: "milliliter" });
+  const ml = measure.formatToParts(1).find((part) => part.type === "unit")!.value;
+
+  const selectedMl = cupSizeMl(cup?.text ?? "");
+
+  function changeCupSize(text: string) {
+    const base: [number, number] = cup?.base ?? [fs.portion1, fs.portion2];
+    setCup({ text, base });
+    const target = cupSizeMl(text);
+    if (!target) return;
+    const [portion1, portion2] = resizeCupPortions(
+      base, [volume1, volume2], target,
+    );
+    updateFields({ portion1, portion2 });
+  }
+
+  function editComponent<K extends "process1" | "process2" | "portion1" | "portion2">(key: K, value: typeof fs[K]) {
+    setCup(null);
+    update(key, value);
+  }
 
   const handleBrew = () => {
     const shots1 = milkShotsFor(fs.process1, fs.shots1, fs.milk_mode1);
@@ -220,7 +263,7 @@ export function FreestyleSection({ conn, entities, prefix, contract = null }: Pr
             <ProcessRow
               options={processOpts1}
               value={fs.process1}
-              onChange={(v) => update("process1", v)}
+              onChange={(v) => editComponent("process1", v)}
               ariaLabel={t("freestyle.component1")}
             />
             <MeterField
@@ -229,8 +272,8 @@ export function FreestyleSection({ conn, entities, prefix, contract = null }: Pr
               min={portion1Range.min}
               max={portion1Range.max}
               step={portion1Range.step}
-              displayValue={`${fs.portion1} ml`}
-              onChange={(v) => update("portion1", v)}
+              displayValue={`${fs.portion1} ${unit1.toLowerCase() === "ml" ? ml : unit1}`}
+              onChange={(v) => editComponent("portion1", v)}
               steppers={{ decrement: t("app.decrease"), increment: t("app.increase") }}
               style={PARAM_ROW_RULE}
             />
@@ -267,6 +310,7 @@ export function FreestyleSection({ conn, entities, prefix, contract = null }: Pr
               titleText={t("freestyle.use_recipe")}
               closeLabel={t("brew.cancel")}
               onPick={(name, details) => {
+                setCup(null);
                 loadFromRecipe(name, details);
                 setPickerOpen(false);
               }}
@@ -304,9 +348,28 @@ export function FreestyleSection({ conn, entities, prefix, contract = null }: Pr
             }}
           />
 
-          <span className="t-label num text-tertiary mb-2">
-            {fs.portion1 + fs.portion2} ml
-          </span>
+          <div className="flex items-center justify-center gap-2">
+            <label htmlFor={cupFieldId} className="t-label text-tertiary">{t("freestyle.cup_size")} ({ml})</label>
+            <Field
+              id={cupFieldId}
+              type="number"
+              inputMode="numeric"
+              min={1}
+              step={1}
+              value={cup?.text ?? String(totalMl)}
+              disabled={totalMl <= 0}
+              onChange={changeCupSize}
+              onBlur={() => {
+                if (cup && !selectedMl) setCup({ ...cup, text: String(totalMl) });
+              }}
+              ariaDescribedBy={`${cupFieldId}-actual`}
+              className="w-16"
+              align="end"
+            />
+          </div>
+          <output id={`${cupFieldId}-actual`} htmlFor={cupFieldId} className="t-label num text-tertiary mb-2">
+            {t("freestyle.actual_volume").replace("{volume}", measure.format(totalMl))}
+          </output>
 
           {/*
             §6.2 ground treatment, and the ONE reflection in the app (C29, R6).
@@ -328,14 +391,15 @@ export function FreestyleSection({ conn, entities, prefix, contract = null }: Pr
               milkMode1={fs.milk_mode1}
               intensity1={fs.intensity1}
               temp1={fs.temperature1}
-              portion1={fs.portion1}
+              portion1={drinkMl1}
               process2={fs.process2}
               shots2={fs.shots2}
               milkMode2={fs.milk_mode2}
               intensity2={fs.intensity2}
               temp2={fs.temperature2}
-              portion2={fs.portion2}
+              portion2={drinkMl2}
               size={HERO_GLASS}
+              capacityMl={selectedMl}
               hideVolume
               intensityScale={intensityOpts1}
               temperatureScale={tempOpts1}
@@ -369,7 +433,7 @@ export function FreestyleSection({ conn, entities, prefix, contract = null }: Pr
             <ProcessRow
               options={processOpts2}
               value={fs.process2}
-              onChange={(v) => update("process2", v)}
+              onChange={(v) => editComponent("process2", v)}
               ariaLabel={t("freestyle.component2")}
             />
             <MeterField
@@ -378,8 +442,8 @@ export function FreestyleSection({ conn, entities, prefix, contract = null }: Pr
               min={portion2Range.min}
               max={portion2Range.max}
               step={portion2Range.step}
-              displayValue={`${fs.portion2} ml`}
-              onChange={(v) => update("portion2", v)}
+              displayValue={`${fs.portion2} ${unit2.toLowerCase() === "ml" ? ml : unit2}`}
+              onChange={(v) => editComponent("portion2", v)}
               disabled={fs.process2 === "none"}
               steppers={{ decrement: t("app.decrease"), increment: t("app.increase") }}
               style={PARAM_ROW_RULE}

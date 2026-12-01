@@ -43,6 +43,8 @@
   "freestyle.component1": "Component 1",
   "freestyle.component2": "Component 2",
   "freestyle.portion": "Portion",
+  "freestyle.cup_size": "Cup size",
+  "freestyle.actual_volume": "Volume in cup {volume}",
   "freestyle.intensity": "Intensity",
   "freestyle.temperature": "Temperature",
   "freestyle.aroma": "Aroma",

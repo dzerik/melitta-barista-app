@@ -194,6 +194,8 @@
   "brew.view_list": "Список",
   "brew.view_carousel": "Карусель",
   "freestyle.portion": "Порція",
+  "freestyle.cup_size": "Об’єм чашки",
+  "freestyle.actual_volume": "У чашці {volume}",
   "freestyle.use_recipe": "Узяти рецепт за основу",
   "freestyle.available_when_ready": "Freestyle доступний, коли машина готова",
   "stats.not_available": "Статистика чашок недоступна. Переконайтеся, що машина підключена.",

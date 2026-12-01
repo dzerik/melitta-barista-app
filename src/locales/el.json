@@ -43,6 +43,8 @@
   "freestyle.component1": "Συστατικό 1",
   "freestyle.component2": "Συστατικό 2",
   "freestyle.portion": "Ποσότητα",
+  "freestyle.cup_size": "Χωρητικότητα φλιτζανιού",
+  "freestyle.actual_volume": "Στο φλιτζάνι {volume}",
   "freestyle.intensity": "Ένταση",
   "freestyle.temperature": "Θερμοκρασία",
   "freestyle.aroma": "Άρωμα",

@@ -184,6 +184,8 @@
   "brew.view_list": "Lista",
   "brew.view_carousel": "Carrusel",
   "freestyle.portion": "Porción",
+  "freestyle.cup_size": "Capacidad de la taza",
+  "freestyle.actual_volume": "Volumen en la taza {volume}",
   "freestyle.aroma": "Aroma",
   "freestyle.shots": "Dosis",
   "freestyle.milk_mode": "Modo de leche",

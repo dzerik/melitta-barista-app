@@ -190,6 +190,8 @@
   "brew.view_list": "Zoznam",
   "brew.view_carousel": "Karusel",
   "freestyle.portion": "Porcia",
+  "freestyle.cup_size": "Objem šálky",
+  "freestyle.actual_volume": "V šálke {volume}",
   "freestyle.use_recipe": "Použiť recept ako základ",
   "freestyle.available_when_ready": "Freestyle je dostupný, keď je kávovar pripravený",
   "stats.not_available": "Štatistiky šálok nie sú dostupné. Skontrolujte, či je kávovar pripojený.",

@@ -191,6 +191,8 @@
   "brew.view_list": "Saraksts",
   "brew.view_carousel": "Karuselis",
   "freestyle.portion": "Porcija",
+  "freestyle.cup_size": "Krūzes tilpums",
+  "freestyle.actual_volume": "Krūzē {volume}",
   "freestyle.use_recipe": "Izmantot recepti kā pamatu",
   "freestyle.available_when_ready": "Freestyle ir pieejams, kad automāts ir gatavs",
   "stats.not_available": "Tašu statistika nav pieejama. Pārliecinieties, ka automāts ir pieslēgts.",

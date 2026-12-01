@@ -38,6 +38,7 @@ export const CONST_FREESTYLE_TOKENS: Record<string, readonly string[]> = {
 
 /** One inclusive slider range. */
 export interface PortionRange {
+  unit?: string;
   min: number;
   max: number;
   step: number;
@@ -143,11 +144,12 @@ function isValidRange(v: unknown): v is PortionRange {
 
 /**
  * Resolve one component's portion slider range: `parameters.portion_ml`
- * (per-component, freestyle-scoped) → v1 `limits.portion_ml` → consts.
+ * (per-component, freestyle-scoped) → v1 `limits.portion_ml` → number entity → consts.
  */
 export function resolvePortionRange(
   contract: UiContract | null,
   component: "c1" | "c2",
+  entityAttributes?: Record<string, unknown>,
 ): ResolvedRange {
   const desc = readParameters(contract)?.portion_ml;
   if (
@@ -162,7 +164,54 @@ export function resolvePortionRange(
   }
   const v1 = contract?.limits?.portion_ml?.[component];
   if (isValidRange(v1)) return { ...v1, source: "entity" };
+  if (isValidRange(entityAttributes)) {
+    const { min, max, step } = entityAttributes;
+    return { min, max, step, source: "entity" };
+  }
   return { ...CONST_PORTION_RANGES[component], source: "const" };
+}
+
+/** First and last positive, selectable millilitre portions for an active liquid. */
+export function cupPortionRange(
+  range: PortionRange, process: string, supported: string[], unit: string,
+): PortionRange | null {
+  const { min, max, step } = range;
+  const first = min > 0 ? min : step;
+  const last = min + Math.floor((max - min) / step) * step;
+  if (unit.toLowerCase() !== "ml" || !["coffee", "milk", "water"].includes(process)
+      || !supported.includes(process) || first > last) return null;
+  return { min: first, max: last, step };
+}
+
+/** Resize positive volume portions together until the first machine limit is reached. */
+export function resizeCupPortions(
+  base: [number, number],
+  ranges: [PortionRange | null, PortionRange | null],
+  target: number,
+): [number, number] {
+  let total = 0;
+  let minFactor = 0;
+  let maxFactor = Infinity;
+  for (const [i, amount] of base.entries()) {
+    const range = ranges[i];
+    if (!range || !(amount > 0)) continue;
+    total += amount;
+    minFactor = Math.max(minFactor, range.min / amount);
+    maxFactor = Math.min(maxFactor, range.max / amount);
+  }
+  if (!total || !(target > 0) || !Number.isFinite(target)) return base;
+  const factor = Math.min(maxFactor, Math.max(minFactor, target / total));
+  const snapped = (index: 0 | 1) => {
+    const amount = base[index];
+    const range = ranges[index];
+    if (!range || !(amount > 0)) return amount;
+    const { min, max, step } = range;
+    const idealTicks = (amount * factor - min) / step;
+    // Division in the common factor can put an exact half-step one ULP below the tie.
+    const ticks = Math.round(idealTicks + Number.EPSILON * Math.max(1, Math.abs(idealTicks)) * 2);
+    return Math.max(min, Math.min(max, min + ticks * step));
+  };
+  return [snapped(0), snapped(1)];
 }
 
 // ---------------------------------------------------------------------------

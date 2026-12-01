@@ -36,6 +36,8 @@
   "freestyle.component1": "Компонент 1",
   "freestyle.component2": "Компонент 2",
   "freestyle.portion": "Порция",
+  "freestyle.cup_size": "Обем на чашата",
+  "freestyle.actual_volume": "В чашата {volume}",
   "freestyle.intensity": "Интензивност",
   "freestyle.temperature": "Температура",
   "freestyle.aroma": "Аромат",

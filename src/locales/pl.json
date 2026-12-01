@@ -36,6 +36,8 @@
   "freestyle.component1": "Składnik 1",
   "freestyle.component2": "Składnik 2",
   "freestyle.portion": "Porcja",
+  "freestyle.cup_size": "Pojemność filiżanki",
+  "freestyle.actual_volume": "W filiżance {volume}",
   "freestyle.intensity": "Intensywność",
   "freestyle.temperature": "Temperatura",
   "freestyle.aroma": "Aromat",

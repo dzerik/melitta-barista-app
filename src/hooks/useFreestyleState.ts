@@ -142,13 +142,15 @@ export function useFreestyleState(entities: HassEntities, prefix: string) {
     initializedRef.current = true;
   }, [entities, prefix]);
 
-  const update = <K extends keyof FreestyleState>(key: K, value: FreestyleState[K]) => {
+  const updateFields = (fields: Partial<FreestyleState>) => {
     setState((prev) => {
-      const next = { ...prev, [key]: value };
+      const next = { ...prev, ...fields };
       saveToStorage(next);
       return next;
     });
   };
+
+  const update = <K extends keyof FreestyleState>(key: K, value: FreestyleState[K]) => updateFields({ [key]: value });
 
   /** Reset local state to match current backend values. */
   const syncFromBackend = () => {
@@ -166,7 +168,7 @@ export function useFreestyleState(entities: HassEntities, prefix: string) {
       aroma1: recipe.c1_aroma || DEFAULTS.aroma1,
       temperature1: recipe.c1_temperature || DEFAULTS.temperature1,
       shots1: shotsToString(recipe.c1_shots),
-      portion1: recipe.c1_portion_ml || DEFAULTS.portion1,
+      portion1: recipe.c1_portion_ml ?? DEFAULTS.portion1,
       process2: recipe.c2_process || DEFAULTS.process2,
       intensity2: recipe.c2_intensity || DEFAULTS.intensity2,
       aroma2: recipe.c2_aroma || DEFAULTS.aroma2,
@@ -180,5 +182,5 @@ export function useFreestyleState(entities: HassEntities, prefix: string) {
 
   const options = readOptions(entities, prefix);
 
-  return { state, update, options, syncFromBackend, loadFromRecipe };
+  return { state, update, updateFields, options, syncFromBackend, loadFromRecipe };
 }

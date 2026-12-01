@@ -43,6 +43,8 @@
   "freestyle.component1": "Componenta 1",
   "freestyle.component2": "Componenta 2",
   "freestyle.portion": "Porție",
+  "freestyle.cup_size": "Capacitatea ceștii",
+  "freestyle.actual_volume": "Volum în ceașcă {volume}",
   "freestyle.intensity": "Intensitate",
   "freestyle.temperature": "Temperatură",
   "freestyle.aroma": "Aromă",
