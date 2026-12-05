@@ -1,5 +1,49 @@
 # Changelog
 
+## [Unreleased]
+
+## [3.2.0] — 2026-12-05
+
+- Melitta Auto Off After and Energy Saving show the delays available on the connected machine when used with integration 0.97.0 or later. Selecting a localized duration sends the exact option accepted by Home Assistant.
+- Freestyle cup sizing and independent warm milk or milk froth selection are now stable. Drink previews reflect the selected portions and milk mode.
+- DirectKey uses the configured drink name and keeps an open editor bound to its original target.
+
+## [3.2.0-beta.1] — 2026-12-01 (beta)
+
+### Added
+
+- Set a cup size in Freestyle to scale the active ingredients in proportion.
+  The preview shows the portions, achievable volume and fill level after applying
+  the machine’s limits and increments. Brewing uses the same displayed portions.
+
+## [3.1.5-beta.3] — 2026-11-05 (beta)
+
+### Fixed
+
+- DirectKey edits keep their original profile when the active profile changes externally. Switching machines or integration entries closes the open editor.
+- Freestyle and recipe editor previews show foam for milk froth, and omit it for warm milk, independently of temperature.
+
+## [3.1.5-beta.2] — 2026-11-04 (beta)
+
+### Added
+
+- Choose warm milk or milk froth independently for both components in
+  Freestyle and the recipe editor (#60). Coffee shots and legacy saved values
+  are preserved; requests use the existing service fields on older backends.
+
+## [3.1.5-beta.1] — 2026-11-04 (beta)
+
+### Fixed
+
+- DirectKey tiles and brew confirmations show the profile's configured drink
+  name, including localized names from integration 0.96.0b3. Profile changes
+  and cache refreshes update or clear the displayed name without changing
+  the saved slot used for brewing. Older integrations and unknown/custom
+  drinks retain the category label.
+
+This beta is distributed as a downloadable build; the public GitHub Pages
+deployment remains on the stable release. Hardware testing is pending.
+
 ## [3.1.4] — 2026-09-11
 
 ### Fixed

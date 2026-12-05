@@ -67,7 +67,7 @@ function melittaEntities(): HassEntities {
     "switch.mel_auto_bean_select": ent("on"),
     "number.mel_brew_temperature": ent("1", { min: 0, max: 2, step: 1 }),
     "number.mel_water_hardness": ent("2", { min: 1, max: 4, step: 1 }),
-    "number.mel_auto_off_after": ent("30", { min: 15, max: 240, step: 15 }),
+    "select.mel_auto_off_after": ent("30 min"),
   };
 }
 
@@ -257,7 +257,7 @@ describe("settings display chains", () => {
     expect(settingDescription("en", "energy_saving")).toBe("Served desc");
     resetServerStrings();
     expect(settingDescription("en", "energy_saving")).toBe(
-      "Reduce power consumption when idle",
+      "Idle time before the machine enters energy-saving mode",
     );
     expect(settingDescription("en", "cup_heater")).toBeNull();
   });
@@ -297,7 +297,7 @@ describe("settings display chains", () => {
     expect(levelTokenForValue(WATER_HARDNESS_NUMBER, 7)).toBeNull();
     expect(levelTokenForValue(AUTO_OFF_AFTER, 30)).toBeNull();
     expect(formatSettingValue("en", WATER_HARDNESS_NUMBER, 2)).toBe("Medium");
-    expect(formatSettingValue("en", AUTO_OFF_AFTER, 30)).toBe("30 min");
+    expect(formatSettingValue("en", { ...WATER_HARDNESS_NUMBER, unit: "min" }, 30)).toBe("30 min");
     expect(
       formatSettingValue("en", { ...AUTO_OFF_AFTER, unit: undefined }, 30),
     ).toBe("30");
@@ -369,13 +369,13 @@ describe("SettingsSection catalog mode", () => {
       />,
     );
     // water_hardness state 2 → token "medium" → bundle "Medium";
-    // brew_temperature state 1 → "Normal"; auto_off_after has no levels → "30 min".
+    // brew_temperature state 1 → "Normal"; auto-off advertises "30 min" as a preset.
     expect(screen.getByText("Medium")).toBeInTheDocument();
     expect(screen.getByText("Normal")).toBeInTheDocument();
     expect(screen.getByText("30 min")).toBeInTheDocument();
   });
 
-  it("display hints: slider entries render range inputs, box entries a number input", () => {
+  it("displays the two sliders and a choice of auto-off presets", () => {
     const { conn } = makeConn();
     renderWithProviders(
       <SettingsSection
@@ -387,7 +387,7 @@ describe("SettingsSection catalog mode", () => {
     );
     expect(screen.getByRole("slider", { name: "Water hardness" })).toBeInTheDocument();
     expect(screen.getByRole("slider", { name: "Brew temperature" })).toBeInTheDocument();
-    expect(screen.getByRole("spinbutton", { name: "Auto off" })).toBeInTheDocument();
+    expect(screen.getByRole("radiogroup", { name: "Auto off" })).toBeInTheDocument();
   });
 
   it("hides an entry whose bound entity has no state object (§9.1.6 rule 2)", () => {
@@ -612,6 +612,115 @@ describe("SettingsSection Nivona selects", () => {
 // Component — legacy fallback (tier 2, byte-identical behavior)
 // ---------------------------------------------------------------------------
 
+describe("Melitta idle timer presets", () => {
+  const descriptor = (setting: string, labels: string[]): SettingDescriptor => ({
+    setting, group: "power", control: "select", writable: true,
+    entity: { domain: "select", entity_suffix: setting },
+    options: labels.map((label, value) => ({ value, label, token: label === "Off" ? "off" : null })),
+  });
+
+  it.each([true, false])("localizes actual choices and submits the original labels (catalog %s)", (withCatalog) => {
+    localStorage.setItem("melitta_locale", "ru");
+    const { conn, sendMessagePromise } = makeConn();
+    const entities = {
+      ...legacyEntities(),
+      "select.mel_energy_saving": ent("3 min", { options: ["3 min", "2 h"] }),
+      "select.mel_auto_off_after": ent("8 h", { options: ["9 min", "30 min", "1 h", "4 h", "8 h", "Off"] }),
+    };
+    const catalog = contractWith([
+      descriptor("energy_saving", ["3 min", "2 h"]),
+      descriptor("auto_off_after", ["9 min", "30 min", "1 h", "4 h", "8 h", "16 h"]),
+    ]);
+    renderWithProviders(<SettingsSection conn={conn} entities={entities} prefix="mel" contract={withCatalog ? catalog : null} />);
+    expect(screen.getByRole("radio", { name: "3 мин" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByRole("radio", { name: "2 ч" }));
+    const autoOff = screen.getByRole("combobox");
+    expect(autoOff).toHaveDisplayValue("8 ч");
+    expect(within(autoOff).queryByRole("option", { name: "16 ч" })).toBeNull();
+    expect(within(autoOff).getByRole("option", { name: "Выкл" })).toHaveValue("Off");
+    fireEvent.change(autoOff, { target: { value: "Off" } });
+    fireEvent.click(screen.getByRole("button", { name: /применить/i }));
+    expect(sendMessagePromise.mock.calls.map(([m]) => m).filter(m => m.type === "call_service"))
+      .toEqual(["energy_saving", "auto_off_after"].map((setting, i) => expect.objectContaining({
+        domain: "select", service: "select_option",
+        service_data: { entity_id: `select.mel_${setting}`, option: ["2 h", "Off"][i] },
+      })));
+  });
+
+  it("uses the served choices while live options are absent and preserves unfamiliar labels", () => {
+    const { conn } = makeConn();
+    renderWithProviders(<SettingsSection conn={conn} prefix="mel" entities={{ "select.mel_auto_off_after": ent("8 h") }}
+      contract={contractWith([descriptor("auto_off_after", ["8 h", "Custom"])])} />);
+    expect(screen.getByRole("radio", { name: "Custom" })).toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: "Off" })).toBeNull();
+  });
+
+  it("shows a known current duration read-only when HA supplies no choices", () => {
+    localStorage.setItem("melitta_locale", "ru");
+    const { conn } = makeConn();
+    renderWithProviders(<SettingsSection conn={conn} prefix="mel"
+      entities={{ "select.mel_auto_off_after": ent("8 h", { options: [] }) }}
+      contract={contractWith([descriptor("auto_off_after", ["8 h", "16 h"])])} />);
+    expect(screen.getByText("8 ч")).toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: "16 ч" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /применить/i })).toBeNull();
+  });
+
+  it.each(["unknown", "unavailable", ""])("discards edits and shows an unavailable timer when its state is %j", (state) => {
+    const { conn, sendMessagePromise } = makeConn();
+    const settings = (current: string) => <SettingsSection conn={conn} prefix="mel"
+      entities={{ "select.mel_auto_off_after": ent(current, { options: ["9 min", "30 min", "1 h", "4 h", "8 h", "16 h"] }) }} />;
+    const { rerender } = renderWithProviders(settings("8 h"));
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "16 h" } });
+    rerender(settings(state));
+    expect(screen.getByText("Unavailable")).toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).toBeNull();
+    rerender(settings("8 h"));
+    expect(screen.getByRole("combobox")).toHaveValue("8 h");
+    expect(screen.queryByRole("button", { name: "Apply changes" })).toBeNull();
+    expect(sendMessagePromise.mock.calls.filter(([m]) => m.type === "call_service")).toHaveLength(0);
+  });
+
+  it("preserves external changes to other settings while editing a timer without a catalog", () => {
+    const { conn, sendMessagePromise } = makeConn();
+    const settings = (beans: string) => <SettingsSection conn={conn} prefix="mel" entities={{
+      "switch.mel_auto_bean_select": ent(beans),
+      "select.mel_auto_off_after": ent("8 h", { options: ["8 h", "16 h"] }),
+    }} />;
+    const { rerender } = renderWithProviders(settings("off"));
+    fireEvent.click(screen.getByRole("radio", { name: "16 hr" }));
+    rerender(settings("on"));
+    fireEvent.click(screen.getByRole("button", { name: "Apply changes" }));
+    expect(sendMessagePromise.mock.calls.filter(([m]) => m.type === "call_service"))
+      .toEqual([[expect.objectContaining({ domain: "select", service: "select_option" })]]);
+  });
+
+  it("does not submit a preset withdrawn while editing", () => {
+    const { conn, sendMessagePromise } = makeConn();
+    const settings = (choices: string[]) => <SettingsSection conn={conn} prefix="mel"
+      entities={{ "select.mel_auto_off_after": ent("8 h", { options: choices }) }} />;
+    const { rerender } = renderWithProviders(settings(["8 h", "16 h"]));
+    fireEvent.click(screen.getByRole("radio", { name: "16 hr" }));
+    rerender(settings(["8 h"]));
+    expect(screen.queryByRole("radio", { name: "16 hr" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Apply changes" })).toBeNull();
+    expect(sendMessagePromise.mock.calls.filter(([m]) => m.type === "call_service")).toHaveLength(0);
+  });
+
+  it.each([true, false])("hides obsolete timer controls and keeps other settings (catalog %s)", (withCatalog) => {
+    const { conn } = makeConn();
+    const catalog = contractWith([
+      AUTO_BEAN_SWITCH,
+      { ...AUTO_BEAN_SWITCH, setting: "energy_saving", entity: { domain: "switch", entity_suffix: "energy_saving" } },
+      { ...WATER_HARDNESS_NUMBER, setting: "auto_off_after", entity: { domain: "number", entity_suffix: "auto_off_after" } },
+    ]);
+    renderWithProviders(<SettingsSection conn={conn} prefix="mel" entities={legacyEntities()} contract={withCatalog ? catalog : null} />);
+    expect(screen.getByText("Auto bean select")).toBeInTheDocument();
+    expect(screen.queryByText("Energy saving")).toBeNull();
+    expect(screen.queryByText("Auto off")).toBeNull();
+  });
+});
+
 describe("SettingsSection legacy fallback", () => {
   it("renders the legacy tables when no contract is wired", () => {
     const { conn } = makeConn();
@@ -620,11 +729,11 @@ describe("SettingsSection legacy fallback", () => {
     );
     expect(screen.getByText("Toggles")).toBeInTheDocument();
     expect(screen.getByText("Adjustments")).toBeInTheDocument();
-    expect(screen.getByText("Energy saving")).toBeInTheDocument();
+    expect(screen.queryByText("Energy saving")).toBeNull();
     expect(screen.getByText("Rinsing disabled")).toBeInTheDocument();
     // Legacy level labels for the current values.
     expect(screen.getByText("Medium")).toBeInTheDocument();
-    expect(screen.getByText("30 min")).toBeInTheDocument();
+    expect(screen.queryByText("30 min")).toBeNull();
   });
 
   it("renders the legacy tables when the contract has no settings block (pre-0.93 server)", () => {
@@ -649,7 +758,7 @@ describe("SettingsSection legacy fallback", () => {
       <SettingsSection conn={conn} entities={entities} prefix="mel" />,
     );
     expect(screen.queryByText("Auto bean select")).toBeNull();
-    expect(screen.getByText("Energy saving")).toBeInTheDocument();
+    expect(screen.queryByText("Energy saving")).toBeNull();
   });
 
   it("legacy apply still writes through the hardcoded suffix tables", () => {
@@ -660,16 +769,16 @@ describe("SettingsSection legacy fallback", () => {
     // The legacy tier draws the same two-word row as the catalog tier: the
     // hand-rolled pill switch (a token-filled `rounded-full` track and knob)
     // is gone from both.
-    const group = screen.getByRole("radiogroup", { name: "Energy saving" });
-    fireEvent.click(within(group).getByRole("radio", { name: "Off" }));
+    const group = screen.getByRole("radiogroup", { name: "Auto bean select" });
+    fireEvent.click(within(group).getByRole("radio", { name: "On" }));
     fireEvent.click(screen.getByRole("button", { name: "Apply changes" }));
     expect(sendMessagePromise).toHaveBeenCalledWith(
       expect.objectContaining({
         type: "call_service",
         domain: "switch",
-        service: "turn_off",
+        service: "turn_on",
         service_data: expect.objectContaining({
-          entity_id: "switch.mel_energy_saving",
+          entity_id: "switch.mel_auto_bean_select",
         }),
       }),
     );
@@ -810,10 +919,14 @@ describe("SettingsSection visual contract", () => {
   });
 
   it("writes the box number on the one input rule, not on --border", () => {
-    renderCatalog();
-    // C6: three hairline colours used to sit under the same underline-input
-    // role. `--input-border` is the survivor, at the shared `--underline-w`.
-    const box = screen.getByRole("spinbutton", { name: "Auto off" });
+    const { conn } = makeConn();
+    const language: SettingDescriptor = {
+      setting: "language", group: "system", control: "number", writable: true,
+      entity: { domain: "number", entity_suffix: "language" }, min: 0, max: 15, step: 1, display: "box",
+    };
+    renderWithProviders(<SettingsSection conn={conn} entities={{ "number.mel_language": ent("0") }}
+      prefix="mel" contract={contractWith([language])} />);
+    const box = screen.getByRole("spinbutton", { name: "Language" });
     expect(box.dataset.ui).toBe("field-input");
     expect(box.style.backgroundColor).toBe("transparent");
     expect(box.style.borderRadius).toBe("0px");

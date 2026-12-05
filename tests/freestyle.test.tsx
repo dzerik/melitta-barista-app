@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { screen, fireEvent } from "@testing-library/react";
 import type { Connection, HassEntities } from "home-assistant-js-websocket";
 import { renderWithProviders } from "./test-utils";
@@ -6,6 +6,7 @@ import { hardRuleViolations } from "./hard-rules";
 import { FreestyleSection } from "../src/components/FreestyleSection";
 import { RecipeEditModal } from "../src/components/RecipeEditModal";
 import { GLASS_ASPECT, GLASS_BASE_FRACTION } from "../src/components/FreestyleGlass";
+import { MELITTA_CONTRACT_FULL, clone } from "./fixtures/contracts";
 import type { DirectKeyRecipe } from "../src/lib/entities";
 
 /**
@@ -84,6 +85,113 @@ function renderEditor(onClose = () => {}) {
     />,
   );
 }
+
+describe("sizing a freestyle drink to a cup", () => {
+  afterEach(() => {
+    localStorage.removeItem("melitta_freestyle");
+    vi.clearAllMocks();
+  });
+
+  function setup(overrides: Record<string, unknown> = {}, machine = entities, contract = null as typeof MELITTA_CONTRACT_FULL | null) {
+    localStorage.setItem("melitta_freestyle", JSON.stringify({
+      name: "Custom", process1: "coffee", portion1: 40, intensity1: "strong", aroma1: "intense",
+      temperature1: "high", shots1: "two", process2: "milk", portion2: 80, intensity2: "mild",
+      aroma2: "standard", temperature2: "normal", shots2: "one", milk_mode2: "milk_froth", ...overrides,
+    }));
+    renderWithProviders(<FreestyleSection conn={conn} entities={machine} prefix="mb" contract={contract} />);
+    return screen.getByRole("spinbutton", { name: /cup size/i });
+  }
+
+  function brew() {
+    fireEvent.click(screen.getByRole("button", { name: "Brew Custom" }));
+    expect(conn.sendMessagePromise).toHaveBeenLastCalledWith(expect.objectContaining({ service: "brew_freestyle" }));
+    return vi.mocked(conn.sendMessagePromise).mock.calls.at(-1)![0].service_data;
+  }
+
+  it("previews and brews both scaled ingredients with the original settings", () => {
+    const input = setup();
+    fireEvent.change(input, { target: { value: "180" } });
+    expect(screen.getByText(/^60 ml$/i)).toBeInTheDocument();
+    expect(screen.getByText(/^120 ml$/i)).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(/180 ml/i);
+    expect(conn.sendMessagePromise).not.toHaveBeenCalled();
+    expect(brew()).toMatchObject({
+      portion1_ml: 60, portion2_ml: 120, process1: "coffee", process2: "milk",
+      intensity1: "strong", aroma1: "intense", temperature1: "high", shots1: "two", shots2: "none",
+    });
+  });
+
+  it("limits both portions by the same factor and retains the base ratio across edits", () => {
+    const contract = clone(MELITTA_CONTRACT_FULL);
+    contract.parameters!.portion_ml.c2 = { min: 0, max: 123, step: 10 };
+    const input = setup({}, entities, contract);
+    fireEvent.change(input, { target: { value: "220" } });
+    expect(screen.getByRole("status")).toHaveTextContent(/180 ml/i);
+    fireEvent.change(input, { target: { value: "156" } });
+    expect(screen.getByRole("status")).toHaveTextContent(/150 ml/i);
+    fireEvent.change(input, { target: { value: "180" } });
+    expect(brew()).toMatchObject({ portion1_ml: 60, portion2_ml: 120 });
+  });
+
+  it("shows a lower fill line in a larger cup when the machine has reached its limit", () => {
+    const input = setup();
+    const surfaceY = () => Number(document.querySelector('line[stroke="url(#fs-meniscus)"]')!.getAttribute("y1"));
+    fireEvent.change(input, { target: { value: "375" } });
+    const firstHeight = surfaceY();
+    fireEvent.change(input, { target: { value: "390" } });
+    expect(screen.getByRole("status")).toHaveTextContent(/375 ml/i);
+    expect(surfaceY()).toBeGreaterThan(firstHeight);
+  });
+
+  it("rounds both equal portions up when their ideal volumes are exactly half a step", () => {
+    const input = setup({ portion1: 15, portion2: 15 });
+    fireEvent.change(input, { target: { value: "245" } });
+    expect(screen.getByRole("status")).toHaveTextContent(/volume in cup 250 ml/i);
+    expect(brew()).toMatchObject({ portion1_ml: 125, portion2_ml: 125 });
+  });
+
+  it("honours a legacy machine's process list when its select entities are absent", () => {
+    const contract = clone(MELITTA_CONTRACT_FULL);
+    delete contract.parameters;
+    contract.vocabularies.freestyle.process = ["coffee", "water", "none"];
+    const input = setup({}, entities, contract);
+    fireEvent.change(input, { target: { value: "180" } });
+    expect(brew()).toMatchObject({ portion1_ml: 180, portion2_ml: 80 });
+  });
+
+  it("uses manually edited portions as the new ratio", () => {
+    const input = setup();
+    fireEvent.change(input, { target: { value: "180" } });
+    fireEvent.change(screen.getAllByRole("slider")[0], { target: { value: "120" } });
+    fireEvent.change(input, { target: { value: "200" } });
+    expect(brew()).toMatchObject({ portion1_ml: 100, portion2_ml: 100 });
+  });
+
+  it("keeps a zero first portion when loading the next recipe as the base", () => {
+    const input = setup({}, { ...entities, "select.mb_recipe": ent("Milk", {
+      options: ["Milk"], recipes: { Milk: { ...recipe, c1_portion_ml: 0, c2_process: "milk", c2_portion_ml: 80 } },
+    }) });
+    fireEvent.change(input, { target: { value: "180" } });
+    fireEvent.click(screen.getByRole("button", { name: /use recipe/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Milk/ }));
+    fireEvent.change(input, { target: { value: "160" } });
+    expect(screen.getByText(/^0 ml$/i)).toBeInTheDocument();
+    expect(screen.getByText(/^160 ml$/i)).toBeInTheDocument();
+  });
+
+  it.each([
+    [{ process2: "none" }, {}, 80],
+    [{ portion2: 0 }, {}, 0],
+    [{}, { "number.mb_freestyle_portion_2": ent("80", { min: 0, max: 0, step: 5 }) }, 80],
+    [{ process2: "unsupported" }, {}, 80],
+    [{}, { "number.mb_freestyle_portion_2": ent("80", { unit_of_measurement: "s" }) }, 80],
+  ])("excludes inactive, empty or non-volume portions from the total", (overrides, extra, original) => {
+    const input = setup(overrides, { ...entities, ...extra } as HassEntities);
+    fireEvent.change(input, { target: { value: "180" } });
+    expect(screen.getByRole("status")).toHaveTextContent(/180 ml/i);
+    expect(brew()).toMatchObject({ portion1_ml: 180, portion2_ml: original });
+  });
+});
 
 describe("the freestyle page", () => {
   it("obeys both hard rules — no radius but 0, no fill without a carve-out", () => {

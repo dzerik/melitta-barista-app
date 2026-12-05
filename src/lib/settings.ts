@@ -35,6 +35,40 @@ export interface SettingGroup {
   entries: SettingDescriptor[];
 }
 
+const TIMER_ICONS = {
+  energy_saving: "mdi:leaf",
+  auto_off_after: "mdi:timer-off-outline",
+} as const;
+
+/** These setting names identify inactivity timers only on Melitta. */
+export function isMelittaTimer(setting: string, brand: string): boolean {
+  return brand === "melitta" && Object.hasOwn(TIMER_ICONS, setting);
+}
+
+/** Entity bindings for discovering modern timer selects when the catalog is unavailable. */
+export const FALLBACK_TIMER_SELECTS: SettingDescriptor[] = Object.entries(TIMER_ICONS).map(
+  ([setting, icon]) => ({
+    setting, icon, group: "power", control: "select", writable: true,
+    entity: { domain: "select", entity_suffix: setting },
+  }),
+);
+
+/** HA may retain the option list even when the underlying timer has no usable state. */
+export function hasTimerState(state: unknown): boolean {
+  return typeof state === "string" && state.trim() !== "" && state !== "unknown" && state !== "unavailable";
+}
+
+/** Live options follow the machine's firmware, which can resolve after a contract was fetched. */
+export function timerOptions(entry: SettingDescriptor, entity: HassEntity | undefined) {
+  const served = entry.options ?? [];
+  const labels: unknown = entity?.attributes.options;
+  if (!Array.isArray(labels)) return served;
+  return labels.filter((label): label is string => typeof label === "string").map((label, index) => {
+    const known = served.find(option => option.label === label);
+    return { value: index, label, token: known?.token ?? null };
+  });
+}
+
 /**
  * The contract's settings descriptors, or null when the contract is absent
  * or carries no `settings` field (pre-0.93 server → the component's legacy
@@ -46,8 +80,12 @@ export function resolveSettingsCatalog(
   contract: UiContract | null,
 ): SettingDescriptor[] | null {
   const entries = readSettings(contract);
-  if (entries === null) return null;
-  return entries.filter((e) => typeof e.entity.domain === "string");
+  if (!contract || entries === null) return null;
+  return entries.filter((entry) =>
+    typeof entry.entity.domain === "string" &&
+    (!isMelittaTimer(entry.setting, contract.machine.brand) ||
+      (entry.control === "select" && entry.entity.domain === "select"))
+  );
 }
 
 /**
@@ -256,14 +294,27 @@ export function settingLevelLabel(
 
 /**
  * Select-option display: tokenized options localize through the level chain;
- * token-less options render the served label verbatim (§9.1.4 — the label
- * mirrors the entity's option string, no key is minted for a missing token).
+ * duration labels from Melitta timers use the locale’s unit notation. Other
+ * token-less labels retain their served display text.
  */
 export function settingOptionLabel(
   locale: Locale,
   setting: string,
-  option: { value: number; token: string | null; label: string },
+  option: { value?: number; token: string | null; label: string },
+  brand?: string,
 ): string {
+  if (brand && isMelittaTimer(setting, brand)) {
+    if (option.token === "off" || option.label === "Off") {
+      return settingLevelLabel(locale, setting, "off");
+    }
+    const duration = /^(\d+) (min|h)$/.exec(option.label);
+    if (duration) {
+      return new Intl.NumberFormat(locale, {
+        style: "unit", unit: duration[2] === "h" ? "hour" : "minute",
+        unitDisplay: "short",
+      }).format(Number(duration[1]));
+    }
+  }
   if (option.token === null || option.token === undefined) return option.label;
   return settingLevelLabel(locale, setting, option.token);
 }
