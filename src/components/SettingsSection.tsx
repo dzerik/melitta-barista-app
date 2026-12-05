@@ -14,6 +14,10 @@ import type { TranslationKey } from "../lib/i18n";
 import type { UiContract, SettingDescriptor } from "../lib/contract";
 import {
   resolveSettingsCatalog,
+  FALLBACK_TIMER_SELECTS,
+  isMelittaTimer,
+  hasTimerState,
+  timerOptions,
   settingsGroups,
   settingEntityId,
   settingControlKind,
@@ -52,7 +56,6 @@ import iconBean from "../assets/icons/bean.png";
 import iconWater from "../assets/icons/water.png";
 import iconTemperature from "../assets/icons/temperature.png";
 import iconMaintenance from "../assets/icons/maintenance.png";
-import iconSettings from "../assets/icons/settings.png";
 
 interface Props {
   conn: Connection;
@@ -61,6 +64,8 @@ interface Props {
   /** UI Contract document (P-I wiring); null/omitted → legacy tables. */
   contract?: UiContract | null;
 }
+
+const NO_SETTINGS: SettingDescriptor[] = [];
 
 interface SwitchDef {
   suffix: string;
@@ -79,12 +84,6 @@ interface SwitchDef {
  * hardcoded English announced to every non-English screen-reader user.
  */
 const SWITCHES: SwitchDef[] = [
-  {
-    suffix: "energy_saving",
-    labelKey: "settings.energy_saving",
-    descKey: "settings.energy_saving_desc",
-    iconSrc: iconSettings,
-  },
   {
     suffix: "auto_bean_select",
     labelKey: "settings.auto_bean",
@@ -108,7 +107,6 @@ interface NumberDef {
   suffix: string;
   labelKey: TranslationKey;
   descKey: TranslationKey;
-  format: "level" | "minutes";
   iconSrc: string;
 }
 
@@ -118,21 +116,12 @@ const NUMBERS: NumberDef[] = [
     suffix: "water_hardness",
     labelKey: "settings.water_hardness",
     descKey: "settings.water_hardness_desc",
-    format: "level",
     iconSrc: iconWater,
-  },
-  {
-    suffix: "auto_off_after",
-    labelKey: "settings.auto_off",
-    descKey: "settings.auto_off_desc",
-    format: "minutes",
-    iconSrc: iconSettings,
   },
   {
     suffix: "brew_temperature",
     labelKey: "settings.brew_temp",
     descKey: "settings.brew_temp_desc",
-    format: "level",
     iconSrc: iconTemperature,
   },
 ];
@@ -146,7 +135,7 @@ function readBackendState(entities: HassEntities, prefix: string) {
   const numbers: Record<string, number> = {};
   for (const n of NUMBERS) {
     const raw = getState(entities, prefix, "number", n.suffix);
-    if (raw !== undefined) numbers[n.suffix] = parseFloat(raw || "0");
+    if (raw !== null) numbers[n.suffix] = parseFloat(raw);
   }
   return { switches, numbers };
 }
@@ -274,10 +263,13 @@ export function SettingsSection({ conn, entities, prefix, contract = null }: Pro
 
   const catalog = useMemo(() => resolveSettingsCatalog(contract), [contract]);
 
+  const brand = contract?.machine.brand ?? "melitta";
+  const selectFallback = brand === "melitta" ? FALLBACK_TIMER_SELECTS : NO_SETTINGS;
+  const entries = catalog ?? selectFallback;
   const backend = useMemo(() => readBackendState(entities, prefix), [entities, prefix]);
   const catalogBackend = useMemo(
-    () => (catalog === null ? {} : readCatalogBackend(entities, prefix, catalog)),
-    [entities, prefix, catalog],
+    () => readCatalogBackend(entities, prefix, entries),
+    [entities, prefix, entries],
   );
 
   const [integrationVersion, setIntegrationVersion] = useState<string | null>(null);
@@ -287,16 +279,33 @@ export function SettingsSection({ conn, entities, prefix, contract = null }: Pro
 
   const [localSwitches, setLocalSwitches] = useState(backend.switches);
   const [localNumbers, setLocalNumbers] = useState(backend.numbers);
-  const [localCatalog, setLocalCatalog] = useState<CatalogValues>(catalogBackend);
+  const [drafts, setDrafts] = useState<CatalogValues>({});
+  const localCatalog = useMemo(() => {
+    const values = { ...catalogBackend };
+    for (const entry of entries) {
+      const draft = drafts[entry.setting];
+      if (draft === undefined || !(entry.setting in values)) continue;
+      if (isMelittaTimer(entry.setting, brand)) {
+        if (!hasTimerState(catalogBackend[entry.setting])) continue;
+        const options = timerOptions(entry, entities[settingEntityId(prefix, entry)]);
+        if (!options.some(option => option.label === draft)) continue;
+      }
+      values[entry.setting] = draft;
+    }
+    return values;
+  }, [brand, catalogBackend, drafts, entries, entities, prefix]);
   const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
+    // A disconnected timer or a firmware-dependent choice that disappears
+    // invalidates its draft, including after the option or entity returns.
+    const retained = Object.entries(drafts).filter(([setting, value]) => localCatalog[setting] === value);
+    if (retained.length !== Object.keys(drafts).length) setDrafts(Object.fromEntries(retained));
     if (!dirty) {
       setLocalSwitches(backend.switches);
       setLocalNumbers(backend.numbers);
-      setLocalCatalog(catalogBackend);
     }
-  }, [backend, catalogBackend, dirty]);
+  }, [backend, dirty, drafts, localCatalog]);
 
   const setLocalSwitch = useCallback((suffix: string, value: boolean) => {
     setLocalSwitches((prev) => ({ ...prev, [suffix]: value }));
@@ -310,20 +319,17 @@ export function SettingsSection({ conn, entities, prefix, contract = null }: Pro
 
   const setLocalCatalogValue = useCallback(
     (setting: string, value: boolean | number | string) => {
-      setLocalCatalog((prev) => ({ ...prev, [setting]: value }));
-      setDirty(true);
+      setDrafts((prev) => ({ ...prev, [setting]: value }));
     },
     [],
   );
 
   const hasChanges = useMemo(() => {
-    if (catalog !== null) {
-      return catalog.some(
-        (entry) =>
-          entry.setting in catalogBackend &&
-          localCatalog[entry.setting] !== catalogBackend[entry.setting],
-      );
-    }
+    if (entries.some((entry) =>
+      entry.setting in localCatalog && entry.setting in catalogBackend &&
+      localCatalog[entry.setting] !== catalogBackend[entry.setting]
+    )) return true;
+    if (catalog !== null) return false;
     for (const s of SWITCHES) {
       if (localSwitches[s.suffix] !== backend.switches[s.suffix]) return true;
     }
@@ -331,35 +337,36 @@ export function SettingsSection({ conn, entities, prefix, contract = null }: Pro
       if (localNumbers[n.suffix] !== backend.numbers[n.suffix]) return true;
     }
     return false;
-  }, [catalog, localCatalog, catalogBackend, localSwitches, localNumbers, backend]);
+  }, [entries, catalog, localCatalog, catalogBackend, localSwitches, localNumbers, backend]);
 
   const handleApply = useCallback(() => {
-    if (catalog !== null) {
-      // Writes go through the bound entity exactly as today (§9.1.6 rule 4);
-      // the server re-validates regardless.
-      for (const entry of catalog) {
-        if (!(entry.setting in catalogBackend)) continue;
-        const local = localCatalog[entry.setting];
-        if (local === catalogBackend[entry.setting]) continue;
-        const entityId = settingEntityId(prefix, entry);
-        switch (settingControlKind(entry)) {
-          case "switch":
-            safeCall(() => toggleSwitch(conn, entityId, local === true));
-            break;
-          case "number":
-            if (typeof local === "number") {
-              safeCall(() => setNumber(conn, entityId, local));
-            }
-            break;
-          case "select":
-            if (typeof local === "string") {
-              safeCall(() => selectOption(conn, entityId, local));
-            }
-            break;
-          default:
-            break; // readonly rows never write
-        }
+    // Writes go through the bound entity exactly as today (§9.1.6 rule 4);
+    // the server re-validates regardless.
+    for (const entry of entries) {
+      if (!(entry.setting in catalogBackend) || !(entry.setting in localCatalog)) continue;
+      const local = localCatalog[entry.setting];
+      if (local === catalogBackend[entry.setting]) continue;
+      const entityId = settingEntityId(prefix, entry);
+      switch (settingControlKind(entry)) {
+        case "switch":
+          safeCall(() => toggleSwitch(conn, entityId, local === true));
+          break;
+        case "number":
+          if (typeof local === "number") {
+            safeCall(() => setNumber(conn, entityId, local));
+          }
+          break;
+        case "select":
+          if (typeof local === "string") {
+            safeCall(() => selectOption(conn, entityId, local));
+          }
+          break;
+        default:
+          break; // readonly rows never write
       }
+    }
+    setDrafts({});
+    if (catalog !== null) {
       setDirty(false);
       return;
     }
@@ -374,22 +381,14 @@ export function SettingsSection({ conn, entities, prefix, contract = null }: Pro
       }
     }
     setDirty(false);
-  }, [conn, prefix, catalog, localCatalog, catalogBackend, localSwitches, localNumbers, backend]);
+  }, [conn, prefix, entries, catalog, localCatalog, catalogBackend, localSwitches, localNumbers, backend]);
 
   const handleReset = useCallback(() => {
     setLocalSwitches(backend.switches);
     setLocalNumbers(backend.numbers);
-    setLocalCatalog(catalogBackend);
+    setDrafts({});
     setDirty(false);
-  }, [backend, catalogBackend]);
-
-  function formatValue(suffix: string, value: number, format: "level" | "minutes"): string {
-    if (format === "level") {
-      const key = LEVEL_LABELS[suffix]?.[value];
-      return key ? t(key) : String(value);
-    }
-    return `${value} min`;
-  }
+  }, [backend]);
 
   /**
    * A boolean is two words, not a switch — there is no switch in this
@@ -542,10 +541,16 @@ export function SettingsSection({ conn, entities, prefix, contract = null }: Pro
     const value = typeof raw === "string" ? raw : "";
     const changed = value !== catalogBackend[entry.setting];
     const label = settingLabel(locale, entry.setting);
-    const options = entry.options ?? [];
+    const timer = isMelittaTimer(entry.setting, brand);
+    const options = timer
+      ? timerOptions(entry, entities[settingEntityId(prefix, entry)])
+      : entry.options ?? [];
     // Writes use the served label string (§9.1.6 rule 4) — it mirrors the
     // entity's current options by construction (§9.1.1).
     const orphan = value !== "" && !options.some((o) => o.label === value);
+    const orphanLabel = orphan && timer
+      ? settingOptionLabel(locale, entry.setting, { token: null, label: value }, brand)
+      : value;
     const asWords = options.length + (orphan ? 1 : 0) <= WORD_ROW_OPTION_CAP;
     const dirtyInk = changed ? { color: "var(--accent)" } : undefined;
     return (
@@ -561,7 +566,7 @@ export function SettingsSection({ conn, entities, prefix, contract = null }: Pro
             {options.map((o) => (
               <Option
                 key={o.value}
-                label={settingOptionLabel(locale, entry.setting, o)}
+                label={settingOptionLabel(locale, entry.setting, o, brand)}
                 selected={value === o.label}
                 role="radio"
                 onSelect={() => setLocalCatalogValue(entry.setting, o.label)}
@@ -569,7 +574,7 @@ export function SettingsSection({ conn, entities, prefix, contract = null }: Pro
               />
             ))}
             {orphan && (
-              <Option label={value} selected role="radio" onSelect={() => {}} style={dirtyInk} />
+              <Option label={orphanLabel} disabled={timer} selected role="radio" onSelect={() => {}} style={dirtyInk} />
             )}
           </OptionRow>
         ) : (
@@ -591,10 +596,10 @@ export function SettingsSection({ conn, entities, prefix, contract = null }: Pro
           >
             {options.map((o) => (
               <option key={o.value} value={o.label}>
-                {settingOptionLabel(locale, entry.setting, o)}
+                {settingOptionLabel(locale, entry.setting, o, brand)}
               </option>
             ))}
-            {orphan && <option value={value}>{value}</option>}
+            {orphan && <option value={value} disabled={timer}>{orphanLabel}</option>}
           </select>
         )}
       </div>
@@ -604,14 +609,17 @@ export function SettingsSection({ conn, entities, prefix, contract = null }: Pro
   const renderCatalogReadonly = (entry: SettingDescriptor, idx: number) => {
     const raw = localCatalog[entry.setting];
     let display: string;
-    if (typeof raw === "number") {
+    if (isMelittaTimer(entry.setting, brand) && !hasTimerState(raw)) {
+      display = t("settings.unavailable");
+    } else if (typeof raw === "number") {
       display = formatSettingValue(locale, entry, raw);
     } else if (typeof raw === "boolean") {
       // on/off localize via the shared `settings._levels` tier (§9.1.4).
       display = settingLevelLabel(locale, entry.setting, raw ? "on" : "off");
     } else {
-      const opt = entry.options?.find((o) => o.label === raw);
-      display = opt ? settingOptionLabel(locale, entry.setting, opt) : String(raw ?? "");
+      const label = String(raw ?? "");
+      const opt = entry.options?.find(o => o.label === label) ?? { token: null, label };
+      display = settingOptionLabel(locale, entry.setting, opt, brand);
     }
     return (
       <div
@@ -629,6 +637,9 @@ export function SettingsSection({ conn, entities, prefix, contract = null }: Pro
   };
 
   const renderCatalogEntry = (entry: SettingDescriptor, idx: number) => {
+    if (isMelittaTimer(entry.setting, brand) && !hasTimerState(catalogBackend[entry.setting])) {
+      return renderCatalogReadonly(entry, idx);
+    }
     switch (settingControlKind(entry)) {
       case "switch":
         return renderCatalogSwitch(entry, idx);
@@ -714,7 +725,10 @@ export function SettingsSection({ conn, entities, prefix, contract = null }: Pro
               >
                 {t("settings.adjustments")}
               </Heading>
-              {NUMBERS.map(({ suffix, labelKey, descKey, format, iconSrc }) => {
+              {entries.filter(entry => entities[settingEntityId(prefix, entry)]).map(entry =>
+                renderCatalogEntry(entry, cardIndex++),
+              )}
+              {NUMBERS.map(({ suffix, labelKey, descKey, iconSrc }) => {
                 const entity = getEntity(entities, prefix, "number", suffix);
                 if (!entity) return null;
                 const min = entity.attributes?.min ?? 0;
@@ -722,7 +736,8 @@ export function SettingsSection({ conn, entities, prefix, contract = null }: Pro
                 const step = entity.attributes?.step ?? 1;
                 const value = localNumbers[suffix] ?? 0;
                 const changed = value !== backend.numbers[suffix];
-                const displayValue = formatValue(suffix, value, format);
+                const level = LEVEL_LABELS[suffix]?.[value];
+                const displayValue = level ? t(level) : String(value);
                 const idx = cardIndex++;
 
                 return (

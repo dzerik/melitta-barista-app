@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [3.2.0] — 2026-12-05
+
+- Melitta Auto Off After and Energy Saving show the delays available on the connected machine when used with integration 0.97.0 or later. Selecting a localized duration sends the exact option accepted by Home Assistant.
+- Freestyle cup sizing and independent warm milk or milk froth selection are now stable. Drink previews reflect the selected portions and milk mode.
+- DirectKey uses the configured drink name and keeps an open editor bound to its original target.
+
 ## [3.2.0-beta.1] — 2026-12-01 (beta)
 
 ### Added

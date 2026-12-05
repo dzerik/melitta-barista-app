@@ -328,11 +328,11 @@ export const MELITTA_SETTINGS = [
     ],
   },
   {
-    setting: "auto_off_after", control: "number", group: "power",
+    setting: "auto_off_after", control: "select", group: "power",
     icon: "mdi:timer-off-outline",
-    entity: { domain: "number", entity_suffix: "auto_off_after" },
-    writable: true, min: 15, max: 240, step: 15,
-    unit: "min", display: "box",
+    entity: { domain: "select", entity_suffix: "auto_off_after" },
+    writable: true,
+    options: ["9 min", "30 min", "1 h", "4 h", "8 h"].map((label, value) => ({ value, label, token: null })),
   },
 ];
 
